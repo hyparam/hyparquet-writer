@@ -1,5 +1,8 @@
 # Hyparquet-writer Changelog
 
+## [0.18.2]
+ - Add `offsetIndex: 'always'` option to write offset indexes for single-page chunks
+
 ## [0.18.1]
  - Fix INTEGER logical type bitWidth to be written as i8
 
