@@ -99,8 +99,10 @@ export function writeColumn({ writer, column, pageData }) {
   const pageBoundaries = getPageBoundaries(writeValues, writeType, type_length, pageSize, repetitionLevels)
 
   // Initialize index structures if requested
+  const multiplePages = pageBoundaries.length > 1
+  const columnIndexAlways = column.columnIndex === 'always'
   /** @type {PageColumnIndex | undefined} */
-  let columnIndex = column.columnIndex && pageBoundaries.length > 1 ? {
+  let columnIndex = column.columnIndex && (multiplePages || columnIndexAlways) ? {
     null_pages: [],
     min_values: [],
     max_values: [],
@@ -109,7 +111,7 @@ export function writeColumn({ writer, column, pageData }) {
     nan_counts: isFloat(element) ? [] : undefined,
   } : undefined
   /** @type {OffsetIndex | undefined} */
-  const offsetIndex = column.offsetIndex && (pageBoundaries.length > 1 || column.offsetIndex === 'always') ? {
+  const offsetIndex = column.offsetIndex && (multiplePages || column.offsetIndex === 'always' || columnIndexAlways) ? {
     page_locations: [],
   } : undefined
 
