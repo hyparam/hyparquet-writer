@@ -45,6 +45,10 @@ describe('parquetWrite multi-page', () => {
       Array.from({ length: 15 }, (_, i) => ({ start: i * 4, end: i * 4 + 4 })))
   })
 
+  it('returns one empty page for empty values so page indexes stay present', () => {
+    expect(getPageBoundaries([], 'INT32', undefined, 20)).toEqual([{ start: 0, end: 0 }])
+  })
+
   it('round-trips list columns across pages', async () => {
     const numRows = 200
     const items = Array.from({ length: numRows }, (_, i) => Array.from({ length: 7 }, (_, j) => i * 7 + j))

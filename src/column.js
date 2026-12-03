@@ -245,8 +245,8 @@ export function writeColumn({ writer, column, pageData }) {
  * @returns {{start: number, end: number}[]}
  */
 export function getPageBoundaries(values, type, type_length, pageSize, repetitionLevels = []) {
-  // If no pageSize limit, return single page with all values
-  if (!pageSize) {
+  // If no pageSize limit or no values, return a single page with all values
+  if (!pageSize || !values.length) {
     return [{ start: 0, end: values.length }]
   }
 
