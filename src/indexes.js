@@ -27,8 +27,7 @@ export function writeIndexes(writer, pageIndexes) {
  * @param {PageColumnIndex} [columnIndex]
  */
 function writeColumnIndex(writer, columnChunk, columnIndex) {
-  // Page indexes only help when multiple pages
-  if (!columnIndex || columnIndex.min_values.length <= 1) return
+  if (!columnIndex || columnIndex.min_values.length === 0) return
   const columnIndexOffset = writer.offset
   serializeTCompactProtocol(writer, {
     field_1: columnIndex.null_pages,

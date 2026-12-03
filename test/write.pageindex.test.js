@@ -268,6 +268,34 @@ describe('parquetWrite columnIndex and offsetIndex', () => {
     expect(await parquetReadObjects({ file: buffer })).toEqual([{ id: 1, value: null }])
   })
 
+  it('writes both indexes for single-page chunks when columnIndex is always', async () => {
+    const buffer = parquetWriteBuffer({ columnData: [
+      { name: 'id', data: [1, 3], type: 'INT32', columnIndex: 'always' },
+      { name: 'value', data: [null, null], type: 'STRING', columnIndex: 'always' },
+    ] })
+    const metadata = parquetMetadata(buffer)
+    const { columns } = metadata.row_groups[0]
+    const expected = [
+      { min_values: [1], max_values: [3], null_pages: [false], null_counts: [0n] },
+      { min_values: [''], max_values: [''], null_pages: [true], null_counts: [2n] },
+    ]
+    for (const [i, column] of columns.entries()) {
+      expect(column.column_index_offset).toBeDefined()
+      expect(column.column_index_length).toBeGreaterThan(0)
+      const columnReader = indexReader(buffer, column.column_index_offset, column.column_index_length)
+      const { min_values, max_values, null_pages, null_counts } = readColumnIndex(columnReader, metadata.schema[i + 1])
+      expect({ min_values, max_values, null_pages, null_counts }).toEqual(expected[i])
+
+      expect(column.offset_index_offset).toBeDefined()
+      expect(column.offset_index_length).toBeGreaterThan(0)
+      const reader = indexReader(buffer, column.offset_index_offset, column.offset_index_length)
+      const { page_locations } = readOffsetIndex(reader)
+      expect(page_locations).toHaveLength(1)
+      expect(page_locations[0].first_row_index).toBe(0n)
+    }
+    expect(await parquetReadObjects({ file: buffer })).toEqual([{ id: 1, value: null }, { id: 3, value: null }])
+  })
+
   it('correctly reports ASCENDING boundary order for overlapping page ranges', () => {
     // Data where each page has overlapping ranges but min/max are ascending
     // Pages: [1,10], [2,11], [3,12], [4,13]
