@@ -1,5 +1,9 @@
 # Hyparquet-writer Changelog
 
+## [0.18.3]
+ - Add `columnIndex: 'always'` option to write column indexes for single-page chunks
+ - Write one empty page for empty column chunks
+
 ## [0.18.2]
  - Add `offsetIndex: 'always'` option to write offset indexes for single-page chunks
 
