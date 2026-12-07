@@ -72,14 +72,17 @@ export class ParquetWriter {
    */
   write(options) {
     const steps = this.writeSteps(options)
-    /** @returns {void | Promise<void>} */
-    const run = () => {
-      while (!steps.next().done) {
-        const flushed = this.writer.flush?.()
-        if (flushed) return Promise.resolve(flushed).then(run)
+    while (!steps.next().done) {
+      const flushed = this.writer.flush?.()
+      if (flushed) {
+        return Promise.resolve(flushed).then(async () => {
+          while (!steps.next().done) {
+            const pending = this.writer.flush?.()
+            if (pending) await pending
+          }
+        })
       }
     }
-    return run()
   }
 
   /**

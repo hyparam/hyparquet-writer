@@ -94,7 +94,8 @@ describe('parquetWrite async finish', () => {
     const writer = new ByteWriter()
     /** @type {number[]} */
     const offsets = []
-    let resume = () => {}
+    /** @type {(() => void) | undefined} */
+    let resume
     writer.flush = () => {
       offsets.push(writer.offset)
       if (offsets.length === 1) return new Promise(resolve => { resume = () => resolve() })
@@ -104,6 +105,7 @@ describe('parquetWrite async finish', () => {
     const result = parquetWrite({ writer, columnData })
     await Promise.resolve()
     expect(offsets).toEqual([writer.offset])
+    if (!resume) throw new Error('expected the first flush to be pending')
     resume()
     await result
 
