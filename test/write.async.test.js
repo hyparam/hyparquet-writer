@@ -89,6 +89,29 @@ describe('parquetWrite async finish', () => {
     expect(new Uint8Array(writer.getBuffer())).toEqual(new Uint8Array(plain.getBuffer()))
   })
 
+  it('waits between two single-page columns', async () => {
+    /** @type {Writer} */
+    const writer = new ByteWriter()
+    /** @type {number[]} */
+    const offsets = []
+    let resume = () => {}
+    writer.flush = () => {
+      offsets.push(writer.offset)
+      if (offsets.length === 1) return new Promise(resolve => { resume = () => resolve() })
+    }
+
+    const columnData = [{ name: 'a', data: [1] }, { name: 'b', data: [2] }]
+    const result = parquetWrite({ writer, columnData })
+    await Promise.resolve()
+    expect(offsets).toEqual([writer.offset])
+    resume()
+    await result
+
+    expect(offsets).toHaveLength(2)
+    expect(offsets[1]).toBeGreaterThan(offsets[0])
+    expect(await parquetReadObjects({ file: writer.getBuffer() })).toEqual([{ a: 1, b: 2 }])
+  })
+
   it('stays synchronous when flush() is sync', () => {
     /** @type {Writer} */
     const writer = new ByteWriter()

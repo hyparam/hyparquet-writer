@@ -84,7 +84,7 @@ export class ParquetWriter {
 
   /**
    * Encode the row groups, yielding wherever the writer may be flushed:
-   * between the data pages of a column and after each row group.
+   * between data pages, between leaf columns, and after each row group.
    *
    * @param {object} options
    * @param {ColumnSource[]} options.columnData
@@ -132,6 +132,7 @@ export class ParquetWriter {
           : groupData
 
         for (const leafPath of leafPaths) {
+          if (columns.length) yield
           const schemaPath = leafPath.map(node => node.element)
 
           /** @type {ColumnEncoder} */
