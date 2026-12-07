@@ -173,7 +173,7 @@ describe('parquetWriteRows', () => {
       })
       // Each group's write completes before the next is pulled from the source,
       // so the source never runs ahead of the writer by more than one group.
-      expect(pulledAtFlush).toEqual([50, 100, 150, 200, 250])
+      expect(pulledAtFlush).toEqual([50, 50, 100, 100, 150, 150, 200, 200, 250, 250])
       const out = await parquetReadObjects({ file: writer.getBuffer() })
       expect(out.length).toBe(250)
     })
@@ -255,7 +255,7 @@ describe('parquetWriteRows', () => {
       })
       // The next group is pulled only after the prior group's write settles, so
       // the source is never read more than the current group ahead of the writer.
-      expect(pulledAtFlush).toEqual([50, 100, 150, 200, 250])
+      expect(pulledAtFlush).toEqual([50, 50, 100, 100, 150, 150, 200, 200, 250, 250])
       const out = await parquetReadObjects({ file: writer.getBuffer() })
       expect(out.length).toBe(250)
     })

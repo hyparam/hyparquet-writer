@@ -20,6 +20,23 @@ import { unconvert, unconvertMinMax } from './unconvert.js'
  * @returns {{ chunk: ColumnChunk, columnIndex?: PageColumnIndex, offsetIndex?: OffsetIndex, bloomFilter?: Uint32Array }}
  */
 export function writeColumn({ writer, column, pageData }) {
+  const pages = writeColumnPages({ writer, column, pageData })
+  let step = pages.next()
+  while (!step.done) step = pages.next()
+  return step.value
+}
+
+/**
+ * Write a column chunk to the writer, yielding between data pages so the
+ * caller can flush the writer there.
+ *
+ * @param {object} options
+ * @param {Writer} options.writer
+ * @param {ColumnEncoder} options.column
+ * @param {PageData} options.pageData
+ * @returns {Generator<void, { chunk: ColumnChunk, columnIndex?: PageColumnIndex, offsetIndex?: OffsetIndex, bloomFilter?: Uint32Array }>}
+ */
+export function* writeColumnPages({ writer, column, pageData }) {
   const { columnName, element, schemaPath, stats, pageSize, dictionarySize, encoding: userEncoding } = column
   const { type, type_length } = element
   if (!type) throw new Error(`column ${columnName} cannot determine type`)
@@ -125,6 +142,7 @@ export function writeColumn({ writer, column, pageData }) {
   let descending = true
 
   for (const { start, end } of pageBoundaries) {
+    if (start > 0) yield
     const pageOffset = writer.offset
 
     // Slice into subpage and write levels and data

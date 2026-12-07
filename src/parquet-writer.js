@@ -1,5 +1,5 @@
 import { writeBlooms } from './bloom.js'
-import { writeColumn } from './column.js'
+import { writeColumnPages } from './column.js'
 import { encodeNestedValues } from './dremel.js'
 import { writeIndexes } from './indexes.js'
 import { writeMetadata } from './metadata.js'
@@ -59,8 +59,9 @@ export class ParquetWriter {
   /**
    * Write data to the file.
    * Will split data into row groups of the specified size.
-   * Calls writer.flush() (if defined) after each row group; if it returns a
-   * Promise, subsequent row groups await it before encoding more data.
+   * Calls writer.flush() (if defined) after each row group, and between the
+   * data pages inside one; if it returns a Promise, encoding waits for it
+   * before going on.
    *
    * @param {object} options
    * @param {ColumnSource[]} options.columnData
@@ -69,7 +70,33 @@ export class ParquetWriter {
    * @param {number} [options.dictionarySize]
    * @returns {void | Promise<void>}
    */
-  write({ columnData, rowGroupSize = [1000, 100000], pageSize = 1048576, dictionarySize }) {
+  write(options) {
+    const steps = this.writeSteps(options)
+    while (!steps.next().done) {
+      const flushed = this.writer.flush?.()
+      if (flushed) {
+        return Promise.resolve(flushed).then(async () => {
+          while (!steps.next().done) {
+            const pending = this.writer.flush?.()
+            if (pending) await pending
+          }
+        })
+      }
+    }
+  }
+
+  /**
+   * Encode the row groups, yielding wherever the writer may be flushed:
+   * between data pages, between leaf columns, and after each row group.
+   *
+   * @param {object} options
+   * @param {ColumnSource[]} options.columnData
+   * @param {number | number[]} [options.rowGroupSize]
+   * @param {number} [options.pageSize]
+   * @param {number} [options.dictionarySize]
+   * @returns {Generator<void, void>}
+   */
+  *writeSteps({ columnData, rowGroupSize = [1000, 100000], pageSize = 1048576, dictionarySize }) {
     for (const { codec = this.codec } of columnData) {
       if (codec !== 'UNCOMPRESSED' && !this.compressors[codec]) {
         throw new Error(`parquet no compressor for codec ${codec}`)
@@ -77,90 +104,81 @@ export class ParquetWriter {
     }
     const columnDataRows = columnData[0]?.data?.length || 0
     const resolveSchemaPath = schemaPathResolver(this.schema)
-    /** @type {Promise<void> | undefined} */
-    let pending
     for (const { groupStartIndex, groupSize } of groupIterator({ columnDataRows, rowGroupSize })) {
-      const writeGroup = () => {
-        const groupStartOffset = this.writer.offset
-        /** @type {ColumnChunk[]} */
-        const columns = []
+      const groupStartOffset = this.writer.offset
+      /** @type {ColumnChunk[]} */
+      const columns = []
 
-        // write columns
-        for (let j = 0; j < columnData.length; j++) {
-          const { name, data, encoding, codec = this.codec, columnIndex = false, offsetIndex = true, shredding, bloomFilter, statistics = this.statistics } = columnData[j]
+      // write columns
+      for (let j = 0; j < columnData.length; j++) {
+        if (j > 0) yield
+        const { name, data, encoding, codec = this.codec, columnIndex = false, offsetIndex = true, shredding, bloomFilter, statistics = this.statistics } = columnData[j]
 
-          // Spec: if ColumnIndex is present, OffsetIndex must also be present
-          if (columnIndex && !offsetIndex) {
-            throw new Error('parquet ColumnIndex cannot be present without OffsetIndex')
-          }
-          if (data.length !== columnDataRows) {
-            throw new Error('parquet columns must have the same length')
-          }
-
-          const groupData = data.slice(groupStartIndex, groupStartIndex + groupSize)
-          const columnPath = resolveSchemaPath([name])
-          const leafPaths = getLeafSchemaPaths(columnPath)
-
-          // For VARIANT logical type, encode JS values into {metadata, value} structs
-          const columnElement = columnPath.at(-1)?.element
-          const shreddingConfig = shredding && shredding !== true ? shredding : undefined
-          const isVariant = columnElement?.logical_type?.type === 'VARIANT'
-          const isRequired = columnElement?.repetition_type === 'REQUIRED'
-          const rows = isVariant
-            ? encodeVariantColumn(Array.from(groupData), shreddingConfig, { name, required: isRequired })
-            : groupData
-
-          for (const leafPath of leafPaths) {
-            const schemaPath = leafPath.map(node => node.element)
-
-            /** @type {ColumnEncoder} */
-            const column = {
-              columnName: schemaPath.slice(1).map(s => s.name).join('.'),
-              element: schemaPath[schemaPath.length - 1],
-              schemaPath,
-              codec,
-              compressors: this.compressors,
-              stats: statistics,
-              statisticsTruncateLength: this.statisticsTruncateLength,
-              pageSize,
-              dictionarySize,
-              columnIndex,
-              offsetIndex,
-              encoding,
-              bloomFilter,
-            }
-
-            const pageData = encodeNestedValues(leafPath, rows)
-            const result = writeColumn({
-              writer: this.writer,
-              column,
-              pageData,
-            })
-
-            columns.push(result.chunk)
-            this.pendingIndexes.push(result)
-          }
+        // Spec: if ColumnIndex is present, OffsetIndex must also be present
+        if (columnIndex && !offsetIndex) {
+          throw new Error('parquet ColumnIndex cannot be present without OffsetIndex')
+        }
+        if (data.length !== columnDataRows) {
+          throw new Error('parquet columns must have the same length')
         }
 
-        let total_byte_size = 0n
-        for (const { meta_data } of columns) total_byte_size += meta_data?.total_uncompressed_size ?? 0n
-        this.num_rows += BigInt(groupSize)
-        this.row_groups.push({
-          columns,
-          total_byte_size,
-          num_rows: BigInt(groupSize),
-          total_compressed_size: BigInt(this.writer.offset - groupStartOffset),
-        })
-        return this.writer.flush?.()
+        const groupData = data.slice(groupStartIndex, groupStartIndex + groupSize)
+        const columnPath = resolveSchemaPath([name])
+        const leafPaths = getLeafSchemaPaths(columnPath)
+
+        // For VARIANT logical type, encode JS values into {metadata, value} structs
+        const columnElement = columnPath.at(-1)?.element
+        const shreddingConfig = shredding && shredding !== true ? shredding : undefined
+        const isVariant = columnElement?.logical_type?.type === 'VARIANT'
+        const isRequired = columnElement?.repetition_type === 'REQUIRED'
+        const rows = isVariant
+          ? encodeVariantColumn(Array.from(groupData), shreddingConfig, { name, required: isRequired })
+          : groupData
+
+        for (const [leafIndex, leafPath] of leafPaths.entries()) {
+          if (leafIndex > 0) yield
+          const schemaPath = leafPath.map(node => node.element)
+
+          /** @type {ColumnEncoder} */
+          const column = {
+            columnName: schemaPath.slice(1).map(s => s.name).join('.'),
+            element: schemaPath[schemaPath.length - 1],
+            schemaPath,
+            codec,
+            compressors: this.compressors,
+            stats: statistics,
+            statisticsTruncateLength: this.statisticsTruncateLength,
+            pageSize,
+            dictionarySize,
+            columnIndex,
+            offsetIndex,
+            encoding,
+            bloomFilter,
+          }
+
+          const pageData = encodeNestedValues(leafPath, rows)
+          const result = yield* writeColumnPages({
+            writer: this.writer,
+            column,
+            pageData,
+          })
+
+          columns.push(result.chunk)
+          this.pendingIndexes.push(result)
+        }
       }
-      if (pending) {
-        pending = pending.then(writeGroup)
-      } else {
-        const r = writeGroup()
-        if (r) pending = Promise.resolve(r)
-      }
+
+      let total_byte_size = 0n
+      for (const { meta_data } of columns) total_byte_size += meta_data?.total_uncompressed_size ?? 0n
+      this.num_rows += BigInt(groupSize)
+      this.row_groups.push({
+        columns,
+        total_byte_size,
+        num_rows: BigInt(groupSize),
+        total_compressed_size: BigInt(this.writer.offset - groupStartOffset),
+      })
+      yield
     }
-    return pending
   }
 
   /**
