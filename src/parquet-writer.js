@@ -108,6 +108,7 @@ export class ParquetWriter {
 
       // write columns
       for (let j = 0; j < columnData.length; j++) {
+        if (j > 0) yield
         const { name, data, encoding, codec = this.codec, columnIndex = false, offsetIndex = true, shredding, bloomFilter, statistics = this.statistics } = columnData[j]
 
         // Spec: if ColumnIndex is present, OffsetIndex must also be present
@@ -131,8 +132,8 @@ export class ParquetWriter {
           ? encodeVariantColumn(Array.from(groupData), shreddingConfig, { name, required: isRequired })
           : groupData
 
-        for (const leafPath of leafPaths) {
-          if (columns.length) yield
+        for (const [leafIndex, leafPath] of leafPaths.entries()) {
+          if (leafIndex > 0) yield
           const schemaPath = leafPath.map(node => node.element)
 
           /** @type {ColumnEncoder} */
