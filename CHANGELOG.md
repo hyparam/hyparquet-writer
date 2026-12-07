@@ -1,5 +1,8 @@
 # Hyparquet-writer Changelog
 
+## [0.18.6]
+ - Flush between data pages, so an async flush can pause inside a row group
+
 ## [0.18.5]
  - Bump dependencies
 
