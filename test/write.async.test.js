@@ -59,4 +59,44 @@ describe('parquetWrite async finish', () => {
     const output = await parquetReadObjects({ file: writer.getBuffer() })
     expect(output).toHaveLength(2500)
   })
+
+  it('calls flush() between the data pages of a row group', async () => {
+    /** @type {Writer} */
+    const writer = new ByteWriter()
+    /** @type {number[]} */
+    const flushOffsets = []
+    writer.flush = async () => {
+      flushOffsets.push(writer.offset)
+      await Promise.resolve()
+    }
+
+    const columnData = [{ name: 'n', data: Array.from({ length: 2500 }, (_, i) => i) }]
+    // 2500 int32 values at 4000 bytes a page: 3 pages in the one row group
+    const result = parquetWrite({ writer, columnData, rowGroupSize: 100000, pageSize: 4000 })
+    expect(result).toBeInstanceOf(Promise)
+    await result
+
+    expect(flushOffsets).toHaveLength(3)
+    expect(flushOffsets[0]).toBeLessThan(flushOffsets[1])
+    expect(flushOffsets[1]).toBeLessThan(flushOffsets[2])
+
+    const output = await parquetReadObjects({ file: writer.getBuffer() })
+    expect(output).toHaveLength(2500)
+
+    // the same bytes as a write that never flushes
+    const plain = new ByteWriter()
+    parquetWrite({ writer: plain, columnData, rowGroupSize: 100000, pageSize: 4000 })
+    expect(new Uint8Array(writer.getBuffer())).toEqual(new Uint8Array(plain.getBuffer()))
+  })
+
+  it('stays synchronous when flush() is sync', () => {
+    /** @type {Writer} */
+    const writer = new ByteWriter()
+    let flushes = 0
+    writer.flush = () => { flushes++ }
+    const columnData = [{ name: 'n', data: Array.from({ length: 2500 }, (_, i) => i) }]
+    const result = parquetWrite({ writer, columnData, rowGroupSize: 100000, pageSize: 4000 })
+    expect(result).toBeUndefined()
+    expect(flushes).toBe(3)
+  })
 })
