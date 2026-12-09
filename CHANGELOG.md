@@ -1,5 +1,8 @@
 # Hyparquet-writer Changelog
 
+## [0.18.8]
+ - Add file-level `offsetIndex` and `columnIndex` options as defaults for every column
+
 ## [0.18.7]
  - Bump dependencies
 
