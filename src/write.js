@@ -21,6 +21,8 @@ export function parquetWrite({
   compressors,
   statistics = true,
   statisticsTruncateLength,
+  columnIndex,
+  offsetIndex,
   rowGroupSize = [1000, 100000],
   kvMetadata,
   createdBy,
@@ -53,6 +55,8 @@ export function parquetWrite({
     compressors,
     statistics,
     statisticsTruncateLength,
+    columnIndex,
+    offsetIndex,
     kvMetadata,
     createdBy,
   })
