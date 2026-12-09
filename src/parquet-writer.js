@@ -24,10 +24,12 @@ export class ParquetWriter {
    * @param {Compressors} [options.compressors]
    * @param {boolean} [options.statistics]
    * @param {number} [options.statisticsTruncateLength]
+   * @param {boolean | 'always'} [options.columnIndex]
+   * @param {boolean | 'always'} [options.offsetIndex]
    * @param {KeyValue[]} [options.kvMetadata]
    * @param {string} [options.createdBy]
    */
-  constructor({ writer, schema, codec = 'SNAPPY', compressors, statistics = true, statisticsTruncateLength, kvMetadata, createdBy = 'hyparquet' }) {
+  constructor({ writer, schema, codec = 'SNAPPY', compressors, statistics = true, statisticsTruncateLength, columnIndex = false, offsetIndex = true, kvMetadata, createdBy = 'hyparquet' }) {
     if (statisticsTruncateLength !== undefined && statisticsTruncateLength !== Infinity &&
       !(Number.isInteger(statisticsTruncateLength) && statisticsTruncateLength > 0)) {
       throw new Error('statisticsTruncateLength must be a positive integer or Infinity')
@@ -41,6 +43,10 @@ export class ParquetWriter {
     this.compressors = { SNAPPY: snappyCompress, ...compressors }
     this.statistics = statistics
     this.statisticsTruncateLength = statisticsTruncateLength
+    /** @type {boolean | 'always'} */
+    this.columnIndex = columnIndex
+    /** @type {boolean | 'always'} */
+    this.offsetIndex = offsetIndex
     /** @type {KeyValue[] | undefined} */
     this.kvMetadata = kvMetadata
     this.createdBy = createdBy
@@ -112,7 +118,7 @@ export class ParquetWriter {
       // write columns
       for (let j = 0; j < columnData.length; j++) {
         if (j > 0) yield
-        const { name, data, encoding, codec = this.codec, columnIndex = false, offsetIndex = true, shredding, bloomFilter, statistics = this.statistics } = columnData[j]
+        const { name, data, encoding, codec = this.codec, columnIndex = this.columnIndex, offsetIndex = this.offsetIndex, shredding, bloomFilter, statistics = this.statistics } = columnData[j]
 
         // Spec: if ColumnIndex is present, OffsetIndex must also be present
         if (columnIndex && !offsetIndex) {

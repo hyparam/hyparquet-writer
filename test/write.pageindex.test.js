@@ -1,10 +1,11 @@
 import { parquetMetadata, parquetReadObjects } from 'hyparquet'
 import { readColumnIndex, readOffsetIndex } from 'hyparquet/src/indexes.js'
 import { describe, expect, it } from 'vitest'
-import { parquetWriteBuffer } from '../src/index.js'
+import { ByteWriter, parquetWriteBuffer, parquetWriteRows } from '../src/index.js'
 
 /**
  * @import {DataReader} from 'hyparquet'
+ * @import {ColumnSource} from '../src/types.js'
  */
 
 const numRows = 100
@@ -348,5 +349,48 @@ describe('parquetWrite columnIndex and offsetIndex', () => {
     // Row 0 fills the first page on its own; rows 1 and 2 share the second.
     const firstRowIndexes = offsetIndex.page_locations.map(pl => pl.first_row_index)
     expect(firstRowIndexes).toEqual([0n, 1n])
+  })
+
+  it('applies file-level offsetIndex and columnIndex to every column', () => {
+    /** @type {ColumnSource[]} */
+    const columnData = [
+      { name: 'id', data: Array.from({ length: numRows }, (_, i) => i), type: 'INT32' },
+      { name: 'text', data: Array.from({ length: numRows }, (_, i) => `row ${i} `.repeat(20)), type: 'STRING' },
+    ]
+    /**
+     * @param {ArrayBuffer} buffer
+     * @returns {boolean[][]} [hasOffsetIndex, hasColumnIndex] per column
+     */
+    function indexed(buffer) {
+      return parquetMetadata(buffer).row_groups[0].columns.map(c => [Boolean(c.offset_index_length), Boolean(c.column_index_length)])
+    }
+    // Default: only the multi-page text column gets an offset index
+    expect(indexed(parquetWriteBuffer({ columnData, pageSize: 1000 }))).toEqual([[false, false], [true, false]])
+    expect(indexed(parquetWriteBuffer({ columnData, pageSize: 1000, offsetIndex: 'always' }))).toEqual([[true, false], [true, false]])
+    expect(indexed(parquetWriteBuffer({ columnData, pageSize: 1000, offsetIndex: false }))).toEqual([[false, false], [false, false]])
+    expect(indexed(parquetWriteBuffer({ columnData, pageSize: 1000, columnIndex: 'always' }))).toEqual([[true, true], [true, true]])
+  })
+
+  it('lets column options override file-level index options', () => {
+    const buffer = parquetWriteBuffer({
+      columnData: [
+        { name: 'a', data: Array.from({ length: numRows }, (_, i) => i), type: 'INT32' },
+        { name: 'b', data: Array.from({ length: numRows }, (_, i) => i), type: 'INT32', offsetIndex: true },
+      ],
+      offsetIndex: 'always',
+    })
+    const columns = parquetMetadata(buffer).row_groups[0].columns
+    expect(columns.map(c => Boolean(c.offset_index_length))).toEqual([true, false])
+  })
+
+  it('applies file-level index options when writing rows', async () => {
+    const writer = new ByteWriter()
+    await parquetWriteRows({
+      writer,
+      rows: Array.from({ length: numRows }, (_, i) => ({ id: i })),
+      columns: [{ name: 'id', type: 'INT32' }],
+      offsetIndex: 'always',
+    })
+    expect(parquetMetadata(writer.getBuffer()).row_groups[0].columns[0].offset_index_length).toBeGreaterThan(0)
   })
 })

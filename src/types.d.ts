@@ -34,6 +34,8 @@ export interface ParquetWriteOptions {
   compressors?: Compressors // custom compressors, required for any codec other than SNAPPY and UNCOMPRESSED
   statistics?: boolean // enable column statistics, default true
   statisticsTruncateLength?: number // max bytes of a STRING or BYTE_ARRAY min/max in statistics and column indexes (default 16, Infinity keeps whole values; FIXED_LEN_BYTE_ARRAY, JSON, BSON and DECIMAL bounds are never truncated)
+  columnIndex?: boolean | 'always' // default columnIndex for every column, default false
+  offsetIndex?: boolean | 'always' // default offsetIndex for every column, default true
   rowGroupSize?: number | number[] // number of rows per row group
   pageSize?: number // target uncompressed page size in bytes, default 1048576
   dictionarySize?: number // hard cap on distinct-value bytes per column chunk dictionary; unset = keep any dictionary that at least halves the encoded size
@@ -56,8 +58,8 @@ export interface ColumnSource {
   encoding?: Encoding
   codec?: CompressionCodec // per-column codec override, default ParquetWriteOptions.codec
   statistics?: boolean // per-column statistics override (also encoding_stats and geospatial statistics), default ParquetWriteOptions.statistics
-  columnIndex?: boolean | 'always' // 'always' also indexes single-page chunks and their offsets, default false
-  offsetIndex?: boolean | 'always' // 'always' also indexes single-page chunks, default true
+  columnIndex?: boolean | 'always' // 'always' also indexes single-page chunks and their offsets, default ParquetWriteOptions.columnIndex
+  offsetIndex?: boolean | 'always' // 'always' also indexes single-page chunks, default ParquetWriteOptions.offsetIndex
   shredding?: true | ShredType // variant shredding config (true = auto-detect)
   bloomFilter?: boolean | BloomFilterOptions // write bloom filter, default false
 }

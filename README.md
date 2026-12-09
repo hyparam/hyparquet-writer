@@ -85,6 +85,8 @@ interface ParquetWriteOptions {
   compressors?: Compressors // custom compressors (default includes snappy, required for other codecs)
   statistics?: boolean // enable column statistics (default true)
   statisticsTruncateLength?: number // max bytes of a STRING or BYTE_ARRAY min/max in statistics and column indexes (default 16, Infinity keeps whole values; FIXED_LEN_BYTE_ARRAY, JSON, BSON and DECIMAL bounds are never truncated)
+  columnIndex?: boolean | 'always' // default columnIndex for every column (default false)
+  offsetIndex?: boolean | 'always' // default offsetIndex for every column (default true)
   pageSize?: number // target page size in bytes (default 1 mb)
   dictionarySize?: number // hard cap on dictionary bytes per column chunk (default: uncapped, dictionaries kept while they at least halve the encoded size)
   rowGroupSize?: number | number[] // target row group size in rows (default [1000, 100000])
