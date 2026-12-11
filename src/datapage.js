@@ -9,6 +9,8 @@ import { writeByteStreamSplit } from './splitstream.js'
 import { serializeTCompactProtocol } from './thrift.js'
 
 /**
+ * Write a data page, v2 by default or v1 if column.dataPageVersion is 1.
+ *
  * @param {Object} options
  * @param {Writer} options.writer
  * @param {ColumnEncoder} options.column
@@ -16,14 +18,16 @@ import { serializeTCompactProtocol } from './thrift.js'
  * @param {PageData} options.pageData
  * @returns {number} uncompressed page size including the header
  */
-export function writeDataPageV2({ writer, column, encoding, pageData }) {
-  const { columnName, element, codec, compressors } = column
+export function writeDataPage({ writer, column, encoding, pageData }) {
+  const { columnName, element, codec, compressors, dataPageVersion } = column
   const { type, type_length, repetition_type } = element
 
   if (!type) throw new Error(`column ${columnName} cannot determine type`)
   if (repetition_type === 'REPEATED') throw new Error(`column ${columnName} repeated types not supported`)
 
   // write levels to temp buffer
+  // v1 prefixes levels with their length and compresses them with the values
+  const v1 = dataPageVersion === 1
   const levelWriter = new ByteWriter()
   const {
     definition_levels_byte_length,
@@ -31,13 +35,13 @@ export function writeDataPageV2({ writer, column, encoding, pageData }) {
     num_nulls,
     num_values,
     num_rows,
-  } = writeLevels(levelWriter, column, pageData)
+  } = writeLevels(levelWriter, column, pageData, v1)
 
   // TODO: skip nulls while writing instead of filtering
   const nonnull = num_nulls ? pageData.values.filter(v => v !== null && v !== undefined) : pageData.values
 
   // write page data to temp buffer
-  const page = new ByteWriter()
+  const page = v1 ? levelWriter : new ByteWriter()
   if (encoding === 'PLAIN') {
     writePlain(page, nonnull, type, type_length)
   } else if (encoding === 'RLE') {
@@ -85,6 +89,22 @@ export function writeDataPageV2({ writer, column, encoding, pageData }) {
 
   // write page header
   const headerStart = writer.offset
+  if (v1) {
+    writePageHeader(writer, {
+      type: 'DATA_PAGE',
+      uncompressed_page_size: pageBytes.length,
+      compressed_page_size: compressedBytes.length,
+      data_page_header: {
+        num_values,
+        encoding,
+        definition_level_encoding: 'RLE',
+        repetition_level_encoding: 'RLE',
+      },
+    })
+    const headerSize = writer.offset - headerStart
+    writer.appendBytes(compressedBytes)
+    return headerSize + pageBytes.length
+  }
   writePageHeader(writer, {
     type: 'DATA_PAGE_V2',
     uncompressed_page_size: levelWriter.offset + page.offset,
@@ -110,6 +130,9 @@ export function writeDataPageV2({ writer, column, encoding, pageData }) {
   writer.appendBytes(compressedBytes)
   return headerSize + levelWriter.offset + page.offset
 }
+
+/** @deprecated use writeDataPage */
+export const writeDataPageV2 = writeDataPage
 
 /**
  * @param {Writer} writer
@@ -152,6 +175,7 @@ export function writePageHeader(writer, header) {
  * @param {Writer} writer
  * @param {ColumnEncoder} column
  * @param {PageData} dataPage
+ * @param {boolean} lengthPrefix prefix each level run with its byte length (data page v1)
  * @returns {{
  *   definition_levels_byte_length: number
  *   repetition_levels_byte_length: number
@@ -160,7 +184,7 @@ export function writePageHeader(writer, header) {
  *   num_rows: number
  * }}
  */
-function writeLevels(writer, column, dataPage) {
+function writeLevels(writer, column, dataPage, lengthPrefix) {
   const { schemaPath } = column
   const { values, definitionLevels, repetitionLevels, maxDefinitionLevel } = dataPage
   const num_values = definitionLevels.length || values.length
@@ -182,14 +206,29 @@ function writeLevels(writer, column, dataPage) {
   const maxRepetitionLevel = getMaxRepetitionLevel(schemaPath)
   let repetition_levels_byte_length = 0
   if (maxRepetitionLevel) {
-    const bitWidth = Math.ceil(Math.log2(maxRepetitionLevel + 1))
-    repetition_levels_byte_length = writeRleBitPackedHybrid(writer, repetitionLevels, bitWidth)
+    repetition_levels_byte_length = writeLevelRuns(writer, repetitionLevels, maxRepetitionLevel, lengthPrefix)
   }
 
   let definition_levels_byte_length = 0
   if (maxDefinitionLevel) {
-    const bitWidth = Math.ceil(Math.log2(maxDefinitionLevel + 1))
-    definition_levels_byte_length = writeRleBitPackedHybrid(writer, definitionLevels, bitWidth)
+    definition_levels_byte_length = writeLevelRuns(writer, definitionLevels, maxDefinitionLevel, lengthPrefix)
   }
   return { definition_levels_byte_length, repetition_levels_byte_length, num_values, num_nulls, num_rows }
+}
+
+/**
+ * @param {Writer} writer
+ * @param {number[]} levels
+ * @param {number} maxLevel
+ * @param {boolean} lengthPrefix
+ * @returns {number} bytes written
+ */
+function writeLevelRuns(writer, levels, maxLevel, lengthPrefix) {
+  const bitWidth = Math.ceil(Math.log2(maxLevel + 1))
+  if (!lengthPrefix) return writeRleBitPackedHybrid(writer, levels, bitWidth)
+  const rleData = new ByteWriter()
+  writeRleBitPackedHybrid(rleData, levels, bitWidth)
+  writer.appendUint32(rleData.offset) // prepend byte length
+  writer.appendBytes(rleData.getBytes())
+  return rleData.offset + 4
 }
