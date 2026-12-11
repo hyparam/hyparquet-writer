@@ -26,13 +26,17 @@ export class ParquetWriter {
    * @param {number} [options.statisticsTruncateLength]
    * @param {boolean | 'always'} [options.columnIndex]
    * @param {boolean | 'always'} [options.offsetIndex]
+   * @param {1 | 2} [options.dataPageVersion]
    * @param {KeyValue[]} [options.kvMetadata]
    * @param {string} [options.createdBy]
    */
-  constructor({ writer, schema, codec = 'SNAPPY', compressors, statistics = true, statisticsTruncateLength, columnIndex = false, offsetIndex = true, kvMetadata, createdBy = 'hyparquet' }) {
+  constructor({ writer, schema, codec = 'SNAPPY', compressors, statistics = true, statisticsTruncateLength, columnIndex = false, offsetIndex = true, dataPageVersion = 2, kvMetadata, createdBy = 'hyparquet' }) {
     if (statisticsTruncateLength !== undefined && statisticsTruncateLength !== Infinity &&
       !(Number.isInteger(statisticsTruncateLength) && statisticsTruncateLength > 0)) {
       throw new Error('statisticsTruncateLength must be a positive integer or Infinity')
+    }
+    if (dataPageVersion !== 1 && dataPageVersion !== 2) {
+      throw new Error('dataPageVersion must be 1 or 2')
     }
     this.writer = writer
     /** @type {SchemaElement[]} */
@@ -47,6 +51,8 @@ export class ParquetWriter {
     this.columnIndex = columnIndex
     /** @type {boolean | 'always'} */
     this.offsetIndex = offsetIndex
+    /** @type {1 | 2} */
+    this.dataPageVersion = dataPageVersion
     /** @type {KeyValue[] | undefined} */
     this.kvMetadata = kvMetadata
     this.createdBy = createdBy
@@ -159,6 +165,7 @@ export class ParquetWriter {
             columnIndex,
             offsetIndex,
             encoding,
+            dataPageVersion: this.dataPageVersion,
             bloomFilter,
           }
 

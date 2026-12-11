@@ -38,6 +38,7 @@ export interface ParquetWriteOptions {
   offsetIndex?: boolean | 'always' // default offsetIndex for every column, default true
   rowGroupSize?: number | number[] // number of rows per row group
   pageSize?: number // target uncompressed page size in bytes, default 1048576
+  dataPageVersion?: 1 | 2 // data page format, default 2
   dictionarySize?: number // hard cap on distinct-value bytes per column chunk dictionary; unset = keep any dictionary that at least halves the encoded size
   kvMetadata?: KeyValue[]
   createdBy?: string // FileMetaData created_by, default 'hyparquet'
@@ -90,6 +91,7 @@ export interface ColumnEncoder {
   columnIndex: boolean | 'always'
   offsetIndex: boolean | 'always'
   encoding?: Encoding // user-specified encoding
+  dataPageVersion?: 1 | 2 // default 2
   bloomFilter?: boolean | BloomFilterOptions
 }
 

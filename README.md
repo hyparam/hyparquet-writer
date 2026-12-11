@@ -88,6 +88,7 @@ interface ParquetWriteOptions {
   columnIndex?: boolean | 'always' // default columnIndex for every column (default false)
   offsetIndex?: boolean | 'always' // default offsetIndex for every column (default true)
   pageSize?: number // target page size in bytes (default 1 mb)
+  dataPageVersion?: 1 | 2 // data page format, 1 for older readers (default 2)
   dictionarySize?: number // hard cap on dictionary bytes per column chunk (default: uncapped, dictionaries kept while they at least halve the encoded size)
   rowGroupSize?: number | number[] // target row group size in rows (default [1000, 100000])
   kvMetadata?: { key: string; value?: string }[] // extra key-value metadata
