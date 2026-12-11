@@ -131,6 +131,9 @@ export function writeDataPage({ writer, column, encoding, pageData }) {
   return headerSize + levelWriter.offset + page.offset
 }
 
+/** @deprecated use writeDataPage */
+export const writeDataPageV2 = writeDataPage
+
 /**
  * @param {Writer} writer
  * @param {PageHeader} header

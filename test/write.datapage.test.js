@@ -60,6 +60,7 @@ describe('parquetWrite dataPageVersion', () => {
     expect(page.data_page_header).toBeUndefined()
     const { encoding_stats } = parquetMetadata(buffer).row_groups[0].columns[0].meta_data ?? {}
     expect(encoding_stats).toEqual([{ page_type: 'DATA_PAGE_V2', encoding: 'PLAIN', count: 1 }])
+    expect(parquetMetadata(buffer).row_groups[0].columns[0].meta_data?.encodings).toEqual(['PLAIN'])
   })
 
   it('writes data page v1 headers and encoding stats', () => {
@@ -83,6 +84,8 @@ describe('parquetWrite dataPageVersion', () => {
     expect(dataPage.data_page_header?.encoding).toBe('RLE_DICTIONARY')
     const [intColumn, dictColumn] = parquetMetadata(buffer).row_groups[0].columns
     expect(intColumn.meta_data?.encoding_stats).toEqual([{ page_type: 'DATA_PAGE', encoding: 'PLAIN', count: 1 }])
+    expect(intColumn.meta_data?.encodings).toEqual(['PLAIN', 'RLE'])
+    expect(dictColumn.meta_data?.encodings).toEqual(['PLAIN', 'RLE_DICTIONARY'])
     expect(dictColumn.meta_data?.encoding_stats).toEqual([
       { page_type: 'DICTIONARY_PAGE', encoding: 'PLAIN', count: 1 },
       { page_type: 'DATA_PAGE', encoding: 'RLE_DICTIONARY', count: 1 },
@@ -144,6 +147,19 @@ describe('parquetWrite dataPageVersion', () => {
       for (const header of headers) expect(header.type).toBe('DATA_PAGE')
     }
     expect((await parquetReadObjects({ file: buffer })).map(row => row.items)).toEqual(items)
+    expect(parquetMetadata(buffer).row_groups[0].columns[0].meta_data?.encodings).toEqual(['PLAIN', 'RLE'])
+  })
+
+  it('lists RLE in v1 encodings only for columns with levels', () => {
+    const buffer = parquetWriteBuffer({
+      columnData: [{ name: 'required', data: [1, 2, 3] }],
+      schema: [
+        { name: 'root', num_children: 1 },
+        { name: 'required', repetition_type: 'REQUIRED', type: 'INT32' },
+      ],
+      dataPageVersion: 1,
+    })
+    expect(parquetMetadata(buffer).row_groups[0].columns[0].meta_data?.encodings).toEqual(['PLAIN'])
   })
 
   it('defaults BOOLEAN to PLAIN in v1 unless RLE is requested', async () => {

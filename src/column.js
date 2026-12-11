@@ -2,6 +2,7 @@ import { BloomBuilder } from './bloom.js'
 import { writeDataPage } from './datapage.js'
 import { estimateValueSize, useDictionary, writeDictionaryPage } from './dictionary.js'
 import { geospatialStatistics } from './geospatial.js'
+import { getMaxRepetitionLevel } from './schema.js'
 import { unconvert, unconvertMinMax } from './unconvert.js'
 
 /**
@@ -107,11 +108,15 @@ export function* writeColumnPages({ writer, column, pageData }) {
     writeValues = selectPhysical ? dictionaryValues : unconvert(element, values)
     // a requested RLE_DICTIONARY that produced no dictionary (BOOLEAN) must
     // not label plain pages as dictionary-encoded
-    // v1 pages default BOOLEAN to PLAIN, as other writers do
+    // the spec allows RLE booleans in v1 pages, but older readers expect PLAIN
     encoding = userEncoding && userEncoding !== 'RLE_DICTIONARY' ? userEncoding
       : type === 'BOOLEAN' && values.length > 16 && dataPageVersion !== 1 ? 'RLE' : 'PLAIN'
   }
   encodings.push(encoding)
+  // v1 page headers declare RLE levels, list them like other writers do
+  if (dataPageVersion === 1 && encoding !== 'RLE' && (maxDefinitionLevel || getMaxRepetitionLevel(schemaPath))) {
+    encodings.push('RLE')
+  }
 
   // Split values into pages based on pageSize
   const pageBoundaries = getPageBoundaries(writeValues, writeType, type_length, pageSize, repetitionLevels)
@@ -254,8 +259,9 @@ export function* writeColumnPages({ writer, column, pageData }) {
 
 /**
  * Split values into pages by estimated byte size. A page can only begin at a
- * row boundary (repetition level 0), as data page v2 requires: a row never
- * spans pages, so a page may run past pageSize to reach the next row.
+ * row boundary (repetition level 0), as required when an offset index is
+ * written: a row never spans pages, so a page may run past pageSize to reach
+ * the next row.
  *
  * @param {DecodedArray} values
  * @param {ParquetType} type
