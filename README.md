@@ -96,7 +96,7 @@ interface ParquetWriteOptions {
 }
 ```
 
-Note: `dataPageVersion: 1` changes only the page format; dictionary columns still get `RLE_DICTIONARY` data pages. For readers that only know Parquet 1.0 encodings, also set `encoding: 'PLAIN_DICTIONARY'` on dictionary columns (both pages are then labeled `PLAIN_DICTIONARY`, as Parquet 1.0 writers did) and avoid `DELTA_*`, `BYTE_STREAM_SPLIT` and `ALP`.
+Note: `dataPageVersion: 1` changes only the page format; dictionary columns still get `RLE_DICTIONARY` data pages. For readers that only know Parquet 1.0 encodings, also set `encoding: 'PLAIN_DICTIONARY'` on columns with few distinct values (both pages are then labeled `PLAIN_DICTIONARY`, as Parquet 1.0 writers did) and avoid `DELTA_*`, `BYTE_STREAM_SPLIT` and `ALP`. Like `RLE_DICTIONARY`, a requested `PLAIN_DICTIONARY` always writes a dictionary, ignoring `dictionarySize`, so it makes columns with many distinct values larger.
 
 Note: `rowGroupSize` can be either constant or an array of row group sizes, with the last size repeating. The default `[1000, 100000]` means the first row group will have 1000 rows, and all subsequent row groups will have 100,000 rows. This is optimized for fast previews of large datasets.
 
