@@ -77,9 +77,9 @@ const sampleRejectionRatio = 0.9
  * and capping it at page size caused 20-100x file bloat (#35). Callers can
  * still impose a hard cap via `dictionarySize`.
  *
- * When `encoding` explicitly requests RLE_DICTIONARY, the dictionary is built
- * unconditionally (no sampling, no size or win checks), so the written pages
- * always match the requested encoding.
+ * When `encoding` explicitly requests RLE_DICTIONARY, or the legacy
+ * PLAIN_DICTIONARY, the dictionary is built unconditionally (no sampling, no
+ * size or win checks), so the written pages always match the requested encoding.
  *
  * @param {DecodedArray} values
  * @param {ParquetType} type
@@ -90,9 +90,9 @@ const sampleRejectionRatio = 0.9
  * @returns {{ dictionary?: any[], indexes?: number[] }}
  */
 export function useDictionary(values, type, type_length, encoding, dictionarySize, required) {
-  if (encoding && encoding !== 'RLE_DICTIONARY') return {}
+  const forced = encoding === 'RLE_DICTIONARY' || encoding === 'PLAIN_DICTIONARY'
+  if (encoding && !forced) return {}
   if (type === 'BOOLEAN') return {}
-  const forced = encoding === 'RLE_DICTIONARY'
   const byteArrayPrefixSize = type === 'BYTE_ARRAY' ? 4 : 0
 
   // Estimate distinct-value bytes from a sample spread over the complete
@@ -218,9 +218,10 @@ export function useDictionary(values, type, type_length, encoding, dictionarySiz
  * @param {Writer} writer
  * @param {ColumnEncoder} column
  * @param {DecodedArray} dictionary
+ * @param {Encoding} [encoding] PLAIN, or PLAIN_DICTIONARY for legacy dictionary pages
  * @returns {number} uncompressed page size including the header
  */
-export function writeDictionaryPage(writer, column, dictionary) {
+export function writeDictionaryPage(writer, column, dictionary, encoding = 'PLAIN') {
   const { element, codec, compressors } = column
   const { type, type_length } = element
   if (!type) throw new Error(`column ${column.columnName} cannot determine type`)
@@ -241,7 +242,7 @@ export function writeDictionaryPage(writer, column, dictionary) {
     compressed_page_size: compressedBytes.byteLength,
     dictionary_page_header: {
       num_values: dictionary.length,
-      encoding: 'PLAIN',
+      encoding,
     },
   })
   const headerSize = writer.offset - headerStart

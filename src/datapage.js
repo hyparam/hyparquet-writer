@@ -131,7 +131,10 @@ export function writeDataPage({ writer, column, encoding, pageData }) {
   return headerSize + levelWriter.offset + page.offset
 }
 
-/** @deprecated use writeDataPage */
+/**
+ * @deprecated use writeDataPage. Despite the name, it writes a v1 page when
+ * column.dataPageVersion is 1.
+ */
 export const writeDataPageV2 = writeDataPage
 
 /**

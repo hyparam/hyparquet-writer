@@ -38,7 +38,7 @@ export interface ParquetWriteOptions {
   offsetIndex?: boolean | 'always' // default offsetIndex for every column, default true
   rowGroupSize?: number | number[] // number of rows per row group
   pageSize?: number // target uncompressed page size in bytes, default 1048576
-  dataPageVersion?: 1 | 2 // data page format, default 2
+  dataPageVersion?: 1 | 2 // 1 writes DATA_PAGE instead of DATA_PAGE_V2 and PLAIN booleans, default 2
   dictionarySize?: number // hard cap on distinct-value bytes per column chunk dictionary; unset = keep any dictionary that at least halves the encoded size
   kvMetadata?: KeyValue[]
   createdBy?: string // FileMetaData created_by, default 'hyparquet'

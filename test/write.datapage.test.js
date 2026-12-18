@@ -214,3 +214,57 @@ describe('parquetWrite dataPageVersion', () => {
       .toThrow('dataPageVersion must be 1 or 2')
   })
 })
+
+describe('parquetWrite PLAIN_DICTIONARY', () => {
+  /** @type {(1 | 2)[]} */
+  const versions = [1, 2]
+  for (const dataPageVersion of versions) {
+    it(`writes legacy dictionary pages with data page v${dataPageVersion}`, async () => {
+      const strings = Array.from({ length: 500 }, (_, i) => i % 7 === 0 ? null : `value ${i % 5}`)
+      const ints = Array.from({ length: 500 }, (_, i) => 1000 + i % 3)
+      const buffer = parquetWriteBuffer({
+        columnData: [
+          { name: 'string', data: strings, type: 'STRING', encoding: 'PLAIN_DICTIONARY' },
+          { name: 'int', data: ints, type: 'INT32', nullable: false, encoding: 'PLAIN_DICTIONARY' },
+        ],
+        dataPageVersion,
+        pageSize: 200,
+      })
+      const dataPageType = dataPageVersion === 1 ? 'DATA_PAGE' : 'DATA_PAGE_V2'
+      const metadata = parquetMetadata(buffer)
+      for (const [i, headers] of pageHeaders(buffer).entries()) {
+        const [dictionaryPage, ...dataPages] = headers
+        expect(dictionaryPage.type).toBe('DICTIONARY_PAGE')
+        expect(dictionaryPage.dictionary_page_header?.encoding).toBe('PLAIN_DICTIONARY')
+        expect(dataPages.length).toBeGreaterThan(1)
+        for (const page of dataPages) {
+          expect(page.type).toBe(dataPageType)
+          const header = page.data_page_header ?? page.data_page_header_v2
+          expect(header?.encoding).toBe('PLAIN_DICTIONARY')
+        }
+        const meta = metadata.row_groups[0].columns[i].meta_data
+        // v1 pages also list RLE for the levels of the optional column
+        expect(meta?.encodings).toEqual(dataPageVersion === 1 && i === 0 ? ['PLAIN_DICTIONARY', 'RLE'] : ['PLAIN_DICTIONARY'])
+        expect(meta?.encoding_stats).toEqual([
+          { page_type: 'DICTIONARY_PAGE', encoding: 'PLAIN_DICTIONARY', count: 1 },
+          { page_type: dataPageType, encoding: 'PLAIN_DICTIONARY', count: dataPages.length },
+        ])
+      }
+      const rows = await parquetReadObjects({ file: buffer })
+      expect(rows.map(row => row.string)).toEqual(strings)
+      expect(rows.map(row => row.int)).toEqual(ints)
+    })
+  }
+
+  it('writes PLAIN booleans when PLAIN_DICTIONARY is requested', async () => {
+    const bools = Array.from({ length: 40 }, (_, i) => i % 3 === 0)
+    const buffer = parquetWriteBuffer({
+      columnData: [{ name: 'bool', data: bools, type: 'BOOLEAN', encoding: 'PLAIN_DICTIONARY' }],
+      dataPageVersion: 1,
+    })
+    const [[page]] = pageHeaders(buffer)
+    expect(page.type).toBe('DATA_PAGE')
+    expect(page.data_page_header?.encoding).toBe('PLAIN')
+    expect((await parquetReadObjects({ file: buffer })).map(row => row.bool)).toEqual(bools)
+  })
+})
