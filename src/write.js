@@ -28,6 +28,7 @@ export function parquetWrite({
   createdBy,
   pageSize = 1048576,
   dictionarySize,
+  dataPageVersion,
 }) {
   // Resolve shredding: true -> auto-detected config
   columnData = columnData.map(col => {
@@ -57,6 +58,7 @@ export function parquetWrite({
     statisticsTruncateLength,
     columnIndex,
     offsetIndex,
+    dataPageVersion,
     kvMetadata,
     createdBy,
   })
