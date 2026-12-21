@@ -1,6 +1,6 @@
 {
   "name": "hyparquet-writer",
-  "version": "0.18.11",
+  "version": "0.18.12",
   "description": "Parquet file writer for JavaScript",
   "author": "Hyperparam",
   "homepage": "https://hyperparam.app",
@@ -55,7 +55,7 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "hyparquet": "1.35.2"
+    "hyparquet": "1.35.3"
   },
   "devDependencies": {
     "@babel/eslint-parser": "8.1.8",
