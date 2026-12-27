@@ -29,6 +29,23 @@ function mapConverted(values, convert) {
 }
 
 /**
+ * @param {SchemaElement} element
+ * @returns {boolean}
+ */
+export function isDecimal({ converted_type, logical_type }) {
+  return converted_type === 'DECIMAL' || logical_type?.type === 'DECIMAL'
+}
+
+/**
+ * @param {SchemaElement} element
+ * @returns {number}
+ */
+export function decimalFactor({ scale, logical_type }) {
+  if (scale === undefined && logical_type?.type === 'DECIMAL') scale = logical_type.scale
+  return 10 ** (scale || 0)
+}
+
+/**
  * Convert from rich to primitive types.
  *
  * @param {SchemaElement} element
@@ -37,8 +54,8 @@ function mapConverted(values, convert) {
  */
 export function unconvert(element, values) {
   const { type, converted_type: ctype, logical_type: ltype } = element
-  if (ctype === 'DECIMAL') {
-    const factor = 10 ** (element.scale || 0)
+  if (isDecimal(element)) {
+    const factor = decimalFactor(element)
     return Array.from(values, v => {
       if (v === null || v === undefined) return v
       // A bigint is the already-scaled unscaled value, so it is written as-is.
@@ -48,7 +65,7 @@ export function unconvert(element, values) {
       return unconvertDecimal(element, BigInt(Math.round(v * factor)))
     })
   }
-  if (ctype === 'DATE') {
+  if (ctype === 'DATE' || ltype?.type === 'DATE') {
     return Array.from(values).map(v => {
       if (v instanceof Date) return Math.floor(v.getTime() / dayMillis)
       return v
@@ -177,9 +194,10 @@ function truncateStatistic(bytes, element, isMax, length) {
  * @param {SchemaElement} element
  * @returns {boolean}
  */
-function isTruncatable({ type, converted_type, logical_type }) {
+function isTruncatable(element) {
+  const { type, converted_type, logical_type } = element
   if (type !== 'BYTE_ARRAY') return false // a FIXED_LEN_BYTE_ARRAY bound must keep its length
-  if (converted_type === 'DECIMAL' || converted_type === 'JSON' || converted_type === 'BSON') return false
+  if (isDecimal(element) || converted_type === 'JSON' || converted_type === 'BSON') return false
   return logical_type?.type !== 'JSON' && logical_type?.type !== 'BSON'
 }
 
@@ -286,13 +304,13 @@ export function unconvertMinMax(value, element, isMax, truncateLength = STATS_TR
   if (element.logical_type?.type === 'UUID' && (typeof value === 'string' || value instanceof Uint8Array)) {
     return unconvertUuid(value)
   }
-  if (converted_type === 'DECIMAL') {
+  if (isDecimal(element)) {
     // Statistics must accept the same inputs as the values they describe, or a
     // column whose values are exact would carry min/max that are not.
     if (typeof value !== 'number' && typeof value !== 'bigint') {
       throw new Error('DECIMAL must be a number or bigint')
     }
-    const factor = 10 ** (element.scale || 0)
+    const factor = decimalFactor(element)
     const scaled = typeof value === 'bigint' ? value : BigInt(Math.round(value * factor))
     const out = unconvertDecimal(element, scaled)
     if (out instanceof Uint8Array) return out
@@ -334,7 +352,7 @@ export function unconvertMinMax(value, element, isMax, truncateLength = STATS_TR
     new DataView(buffer).setBigInt64(0, BigInt(value), true)
     return new Uint8Array(buffer)
   }
-  if (type === 'INT32' && converted_type === 'DATE' && value instanceof Date) {
+  if (type === 'INT32' && (converted_type === 'DATE' || element.logical_type?.type === 'DATE') && value instanceof Date) {
     const buffer = new ArrayBuffer(4)
     new DataView(buffer).setInt32(0, Math.floor(value.getTime() / dayMillis), true)
     return new Uint8Array(buffer)

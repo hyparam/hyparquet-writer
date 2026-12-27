@@ -298,6 +298,21 @@ describe('statistics for DECIMAL columns', () => {
     expect(stats.min_value).toBe(-0.5)
     expect(stats.max_value).toBe(123.45)
   })
+
+  it('applies the scale of a logical_type', async () => {
+    const buffer = parquetWriteBuffer({
+      columnData: [{ name: 'price', data: [5, 12] }],
+      schema: [
+        { name: 'root', num_children: 1 },
+        { name: 'price', type: 'INT32', logical_type: { type: 'DECIMAL', precision: 6, scale: 2 } },
+      ],
+      statistics: true,
+    })
+    expect(await parquetReadObjects({ file: buffer })).toEqual([{ price: 5 }, { price: 12 }])
+    const stats = await readStats(buffer)
+    expect(stats.min_value).toBe(5)
+    expect(stats.max_value).toBe(12)
+  })
 })
 describe('statistics for non-BMP strings', () => {
   // UTF-8 byte order (code point order) puts U+E000 before U+10000, but
