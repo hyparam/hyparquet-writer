@@ -2,7 +2,7 @@ import { BloomBuilder } from './bloom.js'
 import { writeDataPageV2 } from './datapage.js'
 import { estimateValueSize, useDictionary, writeDictionaryPage } from './dictionary.js'
 import { geospatialStatistics } from './geospatial.js'
-import { unconvert, unconvertMinMax } from './unconvert.js'
+import { decimalFactor, isDecimal, unconvert, unconvertMinMax } from './unconvert.js'
 
 /**
  * @import {ColumnChunk, DecodedArray, Encoding, OffsetIndex, ParquetType, SchemaElement} from 'hyparquet'
@@ -342,8 +342,8 @@ function isFloat({ type, logical_type }) {
  * @returns {any}
  */
 function physicalStatistic(value, element) {
-  if (element.converted_type === 'DECIMAL' && typeof value === 'number') {
-    return BigInt(Math.round(value * 10 ** (element.scale || 0)))
+  if (isDecimal(element) && typeof value === 'number') {
+    return BigInt(Math.round(value * decimalFactor(element)))
   }
   if (value instanceof Date && (element.type === 'INT32' || element.type === 'INT64')) {
     return unconvert(element, [value])[0]

@@ -818,6 +818,29 @@ describe('unconvertFloat16', () => {
   })
 })
 
+describe('columns with only a logical_type', () => {
+  const DECIMAL = { type: 'DECIMAL', precision: 9, scale: 2 }
+
+  it.each([
+    [{ type: 'INT32' }, 500],
+    [{ type: 'INT64' }, 500n],
+    [{ type: 'FIXED_LEN_BYTE_ARRAY', type_length: 4 }, new Uint8Array([0, 0, 1, 0xf4])],
+    [{ type: 'BYTE_ARRAY' }, new Uint8Array([1, 0xf4])],
+  ])('applies the scale of a DECIMAL to %j', (physical, stored) => {
+    /** @type {any} */
+    const element = { name: 'col', ...physical, logical_type: DECIMAL }
+    expect(unconvert(element, [5])).toEqual([stored])
+  })
+
+  it('converts DATE', () => {
+    /** @type {SchemaElement} */
+    const element = { name: 'col', type: 'INT32', logical_type: { type: 'DATE' } }
+    const date = new Date('2024-01-01T00:00:00Z')
+    expect(unconvert(element, [date])).toEqual([19723])
+    expect(unconvertMinMax(date, element, false)).toEqual(new Uint8Array([0x0b, 0x4d, 0, 0]))
+  })
+})
+
 /**
  * BigInt parseDecimal
  * @param {Uint8Array} bytes
