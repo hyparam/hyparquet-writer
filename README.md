@@ -88,12 +88,15 @@ interface ParquetWriteOptions {
   columnIndex?: boolean | 'always' // default columnIndex for every column (default false)
   offsetIndex?: boolean | 'always' // default offsetIndex for every column (default true)
   pageSize?: number // target page size in bytes (default 1 mb)
+  dataPageVersion?: 1 | 2 // 1 writes DATA_PAGE instead of DATA_PAGE_V2, for readers without v2 support, and PLAIN booleans (default 2)
   dictionarySize?: number // hard cap on dictionary bytes per column chunk (default: uncapped, dictionaries kept while they at least halve the encoded size)
   rowGroupSize?: number | number[] // target row group size in rows (default [1000, 100000])
   kvMetadata?: { key: string; value?: string }[] // extra key-value metadata
   createdBy?: string // application that wrote the file, e.g. 'my-app version 1.2.0' (default 'hyparquet')
 }
 ```
+
+Note: `dataPageVersion: 1` changes only the page format; dictionary columns still get `RLE_DICTIONARY` data pages. For readers that only know Parquet 1.0 encodings, also set `encoding: 'PLAIN_DICTIONARY'` on columns with few distinct values (both pages are then labeled `PLAIN_DICTIONARY`, as Parquet 1.0 writers did) and avoid `DELTA_*`, `BYTE_STREAM_SPLIT` and `ALP`. Like `RLE_DICTIONARY`, a requested `PLAIN_DICTIONARY` always writes a dictionary, ignoring `dictionarySize`, so it makes columns with many distinct values larger.
 
 Note: `rowGroupSize` can be either constant or an array of row group sizes, with the last size repeating. The default `[1000, 100000]` means the first row group will have 1000 rows, and all subsequent row groups will have 100,000 rows. This is optimized for fast previews of large datasets.
 
@@ -105,7 +108,7 @@ interface ColumnSource {
   data: DecodedArray
   type?: BasicType
   nullable?: boolean // allow nulls (default true)
-  encoding?: Encoding // parquet encoding (PLAIN, RLE, DELTA_BINARY_PACKED, BYTE_STREAM_SPLIT, etc)
+  encoding?: Encoding // parquet encoding (PLAIN, RLE, RLE_DICTIONARY, PLAIN_DICTIONARY, DELTA_BINARY_PACKED, BYTE_STREAM_SPLIT, etc)
   codec?: CompressionCodec // per-column codec override (default ParquetWriteOptions.codec)
   statistics?: boolean // per-column statistics override, also gates encoding_stats and geospatial statistics (default ParquetWriteOptions.statistics)
   columnIndex?: boolean | 'always' // 'always' also indexes single-page chunks and their offsets (default false)

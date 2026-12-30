@@ -1,7 +1,8 @@
 import { BloomBuilder } from './bloom.js'
-import { writeDataPageV2 } from './datapage.js'
+import { writeDataPage } from './datapage.js'
 import { estimateValueSize, useDictionary, writeDictionaryPage } from './dictionary.js'
 import { geospatialStatistics } from './geospatial.js'
+import { getMaxRepetitionLevel } from './schema.js'
 import { unconvert, unconvertMinMax } from './unconvert.js'
 
 /**
@@ -37,7 +38,7 @@ export function writeColumn({ writer, column, pageData }) {
  * @returns {Generator<void, { chunk: ColumnChunk, columnIndex?: PageColumnIndex, offsetIndex?: OffsetIndex, bloomFilter?: Uint32Array }>}
  */
 export function* writeColumnPages({ writer, column, pageData }) {
-  const { columnName, element, schemaPath, stats, pageSize, dictionarySize, encoding: userEncoding } = column
+  const { columnName, element, schemaPath, stats, pageSize, dictionarySize, encoding: userEncoding, dataPageVersion } = column
   const { type, type_length } = element
   if (!type) throw new Error(`column ${columnName} cannot determine type`)
   const { values, definitionLevels, repetitionLevels, maxDefinitionLevel } = pageData
@@ -64,6 +65,8 @@ export function* writeColumnPages({ writer, column, pageData }) {
   // dictionary encoding
   /** @type {bigint | undefined} */
   let dictionary_page_offset
+  /** @type {Encoding} */
+  let dictionaryEncoding = 'PLAIN'
   const selectPhysical = element.converted_type !== 'UTF8'
   const dictionaryValues = selectPhysical ? unconvert(element, values) : values
   // Validate physical values before statistics or encoders can wrap them.
@@ -95,22 +98,31 @@ export function* writeColumnPages({ writer, column, pageData }) {
     // replace values with dictionary indices
     writeValues = indexes
     writeType = 'INT32'
-    encoding = 'RLE_DICTIONARY'
+    // the legacy PLAIN_DICTIONARY labels both pages, as Parquet 1.0 writers did;
+    // Encodings.md asks new files for RLE_DICTIONARY data and PLAIN dictionary pages
+    encoding = userEncoding === 'PLAIN_DICTIONARY' ? 'PLAIN_DICTIONARY' : 'RLE_DICTIONARY'
+    dictionaryEncoding = userEncoding === 'PLAIN_DICTIONARY' ? 'PLAIN_DICTIONARY' : 'PLAIN'
 
     // write dictionary page first
     dictionary_page_offset = BigInt(writer.offset)
     const unconverted = selectPhysical ? dictionary : unconvert(element, dictionary)
-    uncompressedSize += writeDictionaryPage(writer, column, unconverted)
-    encodings.push('PLAIN')
+    uncompressedSize += writeDictionaryPage(writer, column, unconverted, dictionaryEncoding)
+    encodings.push(dictionaryEncoding)
   } else {
     // unconvert values from rich types to simple
     writeValues = selectPhysical ? dictionaryValues : unconvert(element, values)
-    // a requested RLE_DICTIONARY that produced no dictionary (BOOLEAN) must
-    // not label plain pages as dictionary-encoded
-    encoding = userEncoding && userEncoding !== 'RLE_DICTIONARY' ? userEncoding
-      : type === 'BOOLEAN' && values.length > 16 ? 'RLE' : 'PLAIN'
+    // a requested dictionary encoding that produced no dictionary (BOOLEAN)
+    // must not label plain pages as dictionary-encoded
+    // the spec allows RLE booleans in v1 pages, but older readers expect PLAIN
+    const dictionaryRequested = userEncoding === 'RLE_DICTIONARY' || userEncoding === 'PLAIN_DICTIONARY'
+    encoding = userEncoding && !dictionaryRequested ? userEncoding
+      : type === 'BOOLEAN' && values.length > 16 && dataPageVersion !== 1 ? 'RLE' : 'PLAIN'
   }
-  encodings.push(encoding)
+  if (!encodings.includes(encoding)) encodings.push(encoding)
+  // v1 page headers declare RLE levels, list them like other writers do
+  if (dataPageVersion === 1 && encoding !== 'RLE' && (maxDefinitionLevel || getMaxRepetitionLevel(schemaPath))) {
+    encodings.push('RLE')
+  }
 
   // Split values into pages based on pageSize
   const pageBoundaries = getPageBoundaries(writeValues, writeType, type_length, pageSize, repetitionLevels)
@@ -152,7 +164,7 @@ export function* writeColumnPages({ writer, column, pageData }) {
       repetitionLevels: repetitionLevels.slice(start, end),
       maxDefinitionLevel,
     }
-    uncompressedSize += writeDataPageV2({ writer, column, encoding, pageData: pageChunk })
+    uncompressedSize += writeDataPage({ writer, column, encoding, pageData: pageChunk })
 
     // ColumnIndex construction
     if (columnIndex) {
@@ -221,9 +233,10 @@ export function* writeColumnPages({ writer, column, pageData }) {
   if (stats) {
     encoding_stats = []
     if (dictionary_page_offset !== undefined) {
-      encoding_stats.push({ page_type: 'DICTIONARY_PAGE', encoding: 'PLAIN', count: 1 })
+      encoding_stats.push({ page_type: 'DICTIONARY_PAGE', encoding: dictionaryEncoding, count: 1 })
     }
-    encoding_stats.push({ page_type: 'DATA_PAGE_V2', encoding, count: pageBoundaries.length })
+    const page_type = dataPageVersion === 1 ? 'DATA_PAGE' : 'DATA_PAGE_V2'
+    encoding_stats.push({ page_type, encoding, count: pageBoundaries.length })
   }
 
   return {
@@ -252,8 +265,9 @@ export function* writeColumnPages({ writer, column, pageData }) {
 
 /**
  * Split values into pages by estimated byte size. A page can only begin at a
- * row boundary (repetition level 0), as data page v2 requires: a row never
- * spans pages, so a page may run past pageSize to reach the next row.
+ * row boundary (repetition level 0), as required when an offset index is
+ * written: a row never spans pages, so a page may run past pageSize to reach
+ * the next row.
  *
  * @param {DecodedArray} values
  * @param {ParquetType} type
