@@ -1,5 +1,8 @@
 # Hyparquet-writer Changelog
 
+## [0.18.13]
+ - Bump dependencies
+
 ## [0.18.12]
  - Bump dependencies
 
